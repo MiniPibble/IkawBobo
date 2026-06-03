@@ -1,0 +1,302 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local lp = Players.LocalPlayer
+
+getgenv().AUTO_SETTINGS = getgenv().AUTO_SETTINGS or {
+	TRACK = 55,
+	IDA = 56,
+	VOLTA = 30
+}
+
+local SPEED_TRACK = getgenv().AUTO_SETTINGS.TRACK
+local SPEED_IDA   = getgenv().AUTO_SETTINGS.IDA
+local SPEED_VOLTA = getgenv().AUTO_SETTINGS.VOLTA
+
+local SPEED_A1_P2_1 = 35
+local SPEED_A1_P2_2 = 30
+local SPEED_B2_FINAL = 35
+
+local PAUSE = 0.008
+local DIST = 1.8
+local STOP = 0.3
+
+local A1_P1 = Vector3.new(-471.81,-7.03,95)
+local A1_P2 = Vector3.new(-489.10,-4.56,95.45)
+local A1_P3 = Vector3.new(-471.89,-6.56,6.31)
+
+local B1 = Vector3.new(-474.09,-6.94,26.52)
+local B2 = Vector3.new(-491.03,-4.88,24.90)
+local B3 = Vector3.new(-470.80,-6.48,113.21)
+
+local function hrp(c) return c and c:FindFirstChild("HumanoidRootPart") end
+local function hum(c) return c and c:FindFirstChildOfClass("Humanoid") end
+
+-- GUI
+local gui = Instance.new("ScreenGui", lp.PlayerGui)
+gui.ResetOnSpawn = false
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0,170,0,72)
+frame.Position = UDim2.new(0,20,0.5,-36)
+frame.BackgroundColor3 = Color3.fromRGB(120,0,0)
+frame.BorderSizePixel = 0
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0,14)
+
+-- Drag
+local dragging, dragStart, startPos
+frame.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true; dragStart = i.Position; startPos = frame.Position
+		i.Changed:Connect(function()
+			if i.UserInputState == Enum.UserInputState.End then dragging = false end
+		end)
+	end
+end)
+UserInputService.InputChanged:Connect(function(i)
+	if dragging and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+		local d = i.Position - dragStart
+		frame.Position = UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
+	end
+end)
+
+-- Tab buttons row
+local tabRow = Instance.new("Frame", frame)
+tabRow.Size = UDim2.new(1,-10,0,26)
+tabRow.Position = UDim2.new(0,5,0,6)
+tabRow.BackgroundTransparency = 1
+
+local function makeTabBtn(txt, xOffset, width)
+	local b = Instance.new("TextButton", tabRow)
+	b.Size = UDim2.new(0,width,1,0)
+	b.Position = UDim2.new(0,xOffset,0,0)
+	b.Text = txt
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.TextColor3 = Color3.new(1,1,1)
+	b.BackgroundColor3 = Color3.fromRGB(180,0,0)
+	b.BorderSizePixel = 0
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0,8)
+	return b
+end
+
+local tabMain = makeTabBtn("Main", 0, 75)
+local tabExtra = makeTabBtn("Extra", 80, 75)
+
+-- Panels
+local panelMain = Instance.new("Frame", frame)
+panelMain.Size = UDim2.new(1,-10,0,280)
+panelMain.Position = UDim2.new(0,5,0,36)
+panelMain.BackgroundColor3 = Color3.fromRGB(90,0,0)
+panelMain.Visible = false
+panelMain.BorderSizePixel = 0
+Instance.new("UICorner", panelMain).CornerRadius = UDim.new(0,12)
+
+local panelExtra = Instance.new("Frame", frame)
+panelExtra.Size = UDim2.new(1,-10,0,200)
+panelExtra.Position = UDim2.new(0,5,0,36)
+panelExtra.BackgroundColor3 = Color3.fromRGB(90,0,0)
+panelExtra.Visible = false
+panelExtra.BorderSizePixel = 0
+Instance.new("UICorner", panelExtra).CornerRadius = UDim.new(0,12)
+
+local activePanel = nil
+local function openPanel(panel, height)
+	if activePanel == panel then
+		panel.Visible = false
+		activePanel = nil
+		frame.Size = UDim2.new(0,170,0,72)
+	else
+		if activePanel then activePanel.Visible = false end
+		panel.Visible = true
+		activePanel = panel
+		frame.Size = UDim2.new(0,170,0,36+height+10)
+	end
+end
+
+tabMain.MouseButton1Click:Connect(function() openPanel(panelMain,280) end)
+tabExtra.MouseButton1Click:Connect(function() openPanel(panelExtra,200) end)
+
+-- Helper: small toggle button in a panel
+local function makePanelBtn(parent, txt, y)
+	local b = Instance.new("TextButton", parent)
+	b.Size = UDim2.new(1,-10,0,26)
+	b.Position = UDim2.new(0,5,0,y)
+	b.Text = txt
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 12
+	b.TextColor3 = Color3.new(1,1,1)
+	b.BackgroundColor3 = Color3.fromRGB(180,0,0)
+	b.BorderSizePixel = 0
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0,8)
+	return b
+end
+
+local function makeInput(parent, txt, y, default, callback)
+	local lbl = Instance.new("TextLabel", parent)
+	lbl.Size = UDim2.new(1,-10,0,14)
+	lbl.Position = UDim2.new(0,5,0,y)
+	lbl.Text = txt
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = 11
+	lbl.TextColor3 = Color3.new(1,1,1)
+	lbl.BackgroundTransparency = 1
+
+	local box = Instance.new("TextBox", parent)
+	box.Size = UDim2.new(1,-10,0,22)
+	box.Position = UDim2.new(0,5,0,y+14)
+	box.Text = tostring(default)
+	box.Font = Enum.Font.GothamBold
+	box.TextSize = 12
+	box.TextColor3 = Color3.new(1,1,1)
+	box.BackgroundColor3 = Color3.fromRGB(160,0,0)
+	box.BorderSizePixel = 0
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0,6)
+	box.FocusLost:Connect(function()
+		local v = tonumber(box.Text)
+		if v then callback(v) else box.Text = tostring(default) end
+	end)
+end
+
+-- MAIN PANEL contents
+makeInput(panelMain,"Speed Tracked",4,SPEED_TRACK,function(v) SPEED_TRACK=v end)
+makeInput(panelMain,"Speed Start",42,SPEED_IDA,function(v) SPEED_IDA=v end)
+makeInput(panelMain,"Speed Stealing",80,SPEED_VOLTA,function(v) SPEED_VOLTA=v end)
+
+local saveBtn = makePanelBtn(panelMain,"Save Settings",120)
+saveBtn.BackgroundColor3 = Color3.fromRGB(200,0,0)
+saveBtn.MouseButton1Click:Connect(function()
+	getgenv().AUTO_SETTINGS.TRACK = SPEED_TRACK
+	getgenv().AUTO_SETTINGS.IDA   = SPEED_IDA
+	getgenv().AUTO_SETTINGS.VOLTA = SPEED_VOLTA
+	saveBtn.Text = "Saved ✔"
+	task.delay(1,function() saveBtn.Text="Save Settings" end)
+end)
+
+-- TRACKED LOCK
+local locked = false
+local lockConn
+
+local lockBtn = makePanelBtn(panelMain,"TRACKED LOCK",154)
+
+local function nearest()
+	local me = hrp(lp.Character)
+	if not me then return end
+	local best, sel = math.huge, nil
+	for _,p in ipairs(Players:GetPlayers()) do
+		if p ~= lp and p.Character then
+			local h = hrp(p.Character)
+			local hu = hum(p.Character)
+			if h and hu and hu.Health > 0 then
+				local d = (me.Position - h.Position).Magnitude
+				if d < best then best,sel = d,p end
+			end
+		end
+	end
+	return sel
+end
+
+lockBtn.MouseButton1Click:Connect(function()
+	locked = not locked
+	lockBtn.BackgroundColor3 = locked and Color3.fromRGB(0,160,0) or Color3.fromRGB(180,0,0)
+	if not locked then
+		if lockConn then lockConn:Disconnect() end
+		local r = hrp(lp.Character)
+		if r then r.AssemblyLinearVelocity = Vector3.zero end
+		return
+	end
+	local alvo = nearest()
+	if not alvo then locked=false return end
+	lockConn = RunService.Heartbeat:Connect(function()
+		if not locked then return end
+		local r = hrp(lp.Character)
+		local ar = hrp(alvo.Character)
+		if not (r and ar) then return end
+		local frente = Vector3.new(ar.CFrame.LookVector.X,0,ar.CFrame.LookVector.Z).Unit
+		local dest = ar.Position + frente*DIST
+		dest = Vector3.new(dest.X,r.Position.Y,dest.Z)
+		local diff = dest - r.Position
+		if diff.Magnitude > STOP then
+			r.AssemblyLinearVelocity = Vector3.new(diff.Unit.X*SPEED_TRACK,r.AssemblyLinearVelocity.Y,diff.Unit.Z*SPEED_TRACK)
+		else
+			r.AssemblyLinearVelocity = Vector3.zero
+		end
+	end)
+end)
+
+local function go(pos, speed, cond)
+	local r = hrp(lp.Character)
+	if not r then return end
+	while cond() and (r.Position - pos).Magnitude > 0.6 do
+		local dist = (r.Position - pos).Magnitude
+		local useSpeed = speed
+		if pos == A1_P2 then
+			if dist < 3 then useSpeed = SPEED_A1_P2_1 end
+			if dist < 1.5 then useSpeed = SPEED_A1_P2_2 end
+		end
+		if pos == B2 and dist < 3 then useSpeed = SPEED_B2_FINAL end
+		local dir = (pos - r.Position).Unit
+		r.AssemblyLinearVelocity = Vector3.new(dir.X*useSpeed,r.AssemblyLinearVelocity.Y,dir.Z*useSpeed)
+		task.wait()
+	end
+end
+
+local auto1 = false
+local btnAuto1 = makePanelBtn(panelMain,"AUTO PLAY 1",188)
+btnAuto1.MouseButton1Click:Connect(function()
+	auto1 = not auto1
+	btnAuto1.BackgroundColor3 = auto1 and Color3.fromRGB(0,160,0) or Color3.fromRGB(180,0,0)
+	if not auto1 then return end
+	task.spawn(function()
+		go(A1_P1,SPEED_IDA,function()return auto1 end)
+		go(A1_P2,SPEED_IDA,function()return auto1 end)
+		task.wait(PAUSE)
+		go(A1_P1,SPEED_VOLTA,function()return auto1 end)
+		go(A1_P3,SPEED_VOLTA,function()return auto1 end)
+		auto1=false
+		btnAuto1.BackgroundColor3 = Color3.fromRGB(180,0,0)
+	end)
+end)
+
+local auto2 = false
+local btnAuto2 = makePanelBtn(panelMain,"AUTO PLAY 2",220)
+btnAuto2.MouseButton1Click:Connect(function()
+	auto2 = not auto2
+	btnAuto2.BackgroundColor3 = auto2 and Color3.fromRGB(0,160,0) or Color3.fromRGB(180,0,0)
+	if not auto2 then return end
+	task.spawn(function()
+		go(B1,SPEED_IDA,function()return auto2 end)
+		go(B2,SPEED_IDA,function()return auto2 end)
+		task.wait(PAUSE)
+		go(B1,SPEED_VOLTA,function()return auto2 end)
+		go(B3,SPEED_VOLTA,function()return auto2 end)
+		auto2=false
+		btnAuto2.BackgroundColor3 = Color3.fromRGB(180,0,0)
+	end)
+end)
+
+-- EXTRA PANEL contents
+local autoGrab = false
+local grabBtn = makePanelBtn(panelExtra,"Auto Grab",6)
+grabBtn.MouseButton1Click:Connect(function()
+	autoGrab = not autoGrab
+	grabBtn.BackgroundColor3 = autoGrab and Color3.fromRGB(0,160,0) or Color3.fromRGB(180,0,0)
+	-- wire your grab logic here
+end)
+
+local counterMedusa = false
+local medusaBtn = makePanelBtn(panelExtra,"Counter Medusa",38)
+medusaBtn.MouseButton1Click:Connect(function()
+	counterMedusa = not counterMedusa
+	medusaBtn.BackgroundColor3 = counterMedusa and Color3.fromRGB(0,160,0) or Color3.fromRGB(180,0,0)
+	-- wire your counter-medusa logic here
+end)
+
+local tpDown = false
+local tpBtn = makePanelBtn(panelExtra,"Tp Down",70)
+tpBtn.MouseButton1Click:Connect(function()
+	tpDown = not tpDown
+	tpBtn.BackgroundColor3 = tpDown and Color3.fromRGB(0,160,0) or Color3.fromRGB(180,0,0)
+	-- wire your tp-down logic here
+end)
